@@ -1,60 +1,51 @@
-# CopMap Backend - Police Operations Management
+# CopMap Backend: Police Operation Tracking System
 
-## Problem Understanding
-CopMap is a backend system designed to support real-world police workflows, specifically focusing on **Patrolling** and **Bandobast/Nakabandi** operations. 
-* **Patrolling** involves dynamic, moving routes where officers monitor assigned beats.
-* **Bandobast & Nakabandi** are stationary operations involving crowd deployment, event management, or fixed checkpoints.
+**Developer:** Avinash Kumar  
+**Email:** avinash797976@gmail.com  
+**Phone:** 7979761327  
 
-The system requires handling the end-to-end lifecycle of these operations: planning by station officers, assigning on-duty officers, monitoring live locations, and closing operations with an immutable audit trail.
+## Project Overview
+This project is a dedicated backend solution for CopMap, built to manage real-world law enforcement operations. The core objective is to digitally orchestrate various police tasks, such as active Patrolling, static Bandobast, and Nakabandi checkpoints. 
 
-## Architecture
-The system is built as a **Modular Monolith** using **Spring Boot (Java 21)**. 
-- **Database (PostgreSQL):** Relational data mapping with JPA Inheritance (Base `operations` table with `patrol_details`, `bandobast_details`, and `nakabandi_details` sub-tables).
-- **Caching (Redis):** Fast access to active operation data and latest tracked coordinates.
-- **Real-Time Updates (WebSockets + STOMP):** Live location broadcasting to dashboards segmented by specific topics.
-- **Security:** Stateless JWT authentication with Role-based Access Control (RBAC).
-- **Event-Driven Internals:** Spring Application Events decouple location ingestion from WebSocket broadcasting and auditing.
+The application governs the entire workflow—from the initial planning stages by station commanders to the assignment of officers, live GPS coordinate tracking, and the generation of final PDF reports upon completion.
 
-## Trade-offs
-* **Modular Monolith vs. Microservices:** Opted for a modular monolith over microservices. A microservice architecture would overcomplicate the deployment and increase latency for this scope. The monolithic approach keeps domain boundaries clean while simplifying the operational overhead.
-* **WebSocket Broadcasting vs. SSE:** Chose WebSockets (with STOMP) over Server-Sent Events (SSE) because it provides bi-directional communication, making it easier to scale or add client-to-server messaging in the future.
-* **Polling vs Redis Pub/Sub for Tracking:** Storing high-frequency location data directly in PostgreSQL would cause locking and performance issues. Instead, location pings update Redis first and fire async events to batch/persist to the database.
+## Architectural Approach
+This backend was developed as a **Modular Monolithic Application** utilizing **Java 21** and **Spring Boot 3**. 
+- **Data Persistence:** Managed via PostgreSQL using a JPA inheritance strategy to handle the specific attributes of different operation subtypes (Patrol, Bandobast, Nakabandi) under a single unified schema.
+- **High-Speed Caching:** Redis is implemented to cache active operation metadata and process high-frequency location pings without overwhelming the primary database.
+- **Live Broadcasting:** STOMP-based WebSockets are configured to push real-time coordinate updates to client dashboards.
+- **Authentication & Authorization:** Secured using stateless JSON Web Tokens (JWT) combined with a strict Role-Based Access Control (RBAC) model.
+- **Internal Event Mechanism:** Spring Application Events are heavily utilized to decouple the ingestion of location data from secondary processes like database persistence and WebSocket broadcasting.
 
-## What Was Implemented vs. Skipped
-**Implemented:**
-* Full JWT Authentication & Role-Based Access (Station Officer, Supervisor, Patrol Officer).
-* Subtype Entity Data Modeling for Operations (Patrol, Bandobast, Nakabandi).
-* Assignment logic checking for active/overlapping shifts.
-* Real-time location ingestion, Redis caching, and WebSocket broadcasting.
-* AOP-based Audit Logging for tracking critical system actions.
-* PDF Generation for closed operations.
-* Docker Compose setup for infrastructure (PostgreSQL & Redis).
-* Postman Collection for easy API testing.
+## Engineering Decisions & Trade-offs
+* **Monolith over Microservices:** Given the tightly coupled nature of police operations and assignments, a modular monolith was selected. It avoids the latency and complexity of distributed transactions while maintaining clean domain boundaries internally.
+* **WebSockets vs SSE:** WebSockets were chosen over Server-Sent Events to allow for potential future requirements where clients (officers) might need to send continuous two-way streams of data to the server.
+* **Async Location Processing:** Directly writing continuous GPS pings to PostgreSQL would cause massive I/O bottlenecks. Therefore, location data is first captured via REST, immediately updated in Redis, and an asynchronous event is fired to handle the actual database insertion.
 
-**Skipped / Future Enhancements:**
-* Notification Channels (Email/FCM): Skipped in favor of real-time WebSocket dashboard alerts.
-* Automated Test Cases: Focused strictly on core domain logic and robust architecture within the limited timeframe.
-* Frontend integration: Only the backend APIs are provided.
+## Key Features Implemented
+- Complete JWT-based security with roles for Officers, Station Officers, and Supervisors.
+- Polymorphic data models for operations.
+- Shift assignment engine with overlapping schedule validation.
+- Real-time location tracking pipeline (REST -> Redis -> WebSocket -> Async DB).
+- Cross-cutting concerns handled via Aspect-Oriented Programming (AOP) for immutable audit logs.
+- Automated PDF report generation using OpenPDF.
+- Containerized infrastructure (PostgreSQL, Redis) orchestrated via Docker Compose.
+- Comprehensive Postman collection provided for API testing.
 
-## Docker Run Instructions
+## Local Setup & Execution
 
-1. **Start the Infrastructure (PostgreSQL & Redis):**
+1. **Spin up the Database and Cache:**
 ```bash
 docker-compose up -d
 ```
 
-2. **Build the Application:**
+2. **Compile the Project:**
 ```bash
 ./gradlew clean build -x test
 ```
 
-3. **Run the Application Locally:**
-```bash
-java -jar build/libs/copmap-backend-0.0.1-SNAPSHOT.jar
-```
-
-Alternatively, you can run it via Gradle:
+3. **Start the Spring Boot Server:**
 ```bash
 ./gradlew bootRun
 ```
-The server will start on `http://localhost:8080`.
+*Note: The server is configured to run on port `8082` to avoid common port conflicts.*

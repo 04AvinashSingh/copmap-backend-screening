@@ -1,131 +1,131 @@
-# CopMap Architecture Diagrams
+# CopMap System Architecture
 
-## 1. System Architecture
+## 1. High-Level Component Design
 
 ```mermaid
 graph TD
-    Client[Mobile App / Web Dashboard]
+    ClientApp[Mobile / Web Client]
     
-    subgraph "Spring Boot Backend (Modular Monolith)"
-        Controller[REST Controllers & WebSocket Endpoints]
-        Service[Business Logic Layer]
-        EventBus[Spring Application Events]
-        Repository[Data Access Layer]
+    subgraph "Backend Core (Spring Boot)"
+        API[API & WebSocket Controllers]
+        BizLogic[Core Business Services]
+        EventDispatcher[Internal Event Publisher]
+        DBAccess[JPA Repositories]
         
-        Controller --> Service
-        Service --> EventBus
-        EventBus --> Service
-        Service --> Repository
+        API --> BizLogic
+        BizLogic --> EventDispatcher
+        EventDispatcher --> BizLogic
+        BizLogic --> DBAccess
     end
     
-    subgraph "Infrastructure Layer"
-        Redis[(Redis Cache / PubSub)]
-        PostgreSQL[(PostgreSQL Database)]
+    subgraph "Infrastructure"
+        RedisCache[(Redis Data Store)]
+        PostgresDB[(PostgreSQL)]
     end
     
-    Client -- "REST / HTTP" --> Controller
-    Client -- "WebSocket (STOMP)" --> Controller
+    ClientApp -- "HTTP REST" --> API
+    ClientApp -- "STOMP WebSocket" --> API
     
-    Service -- "Write/Read" --> PostgreSQL
-    Service -- "Cache/Retrieve Location" --> Redis
+    BizLogic -- "CRUD Operations" --> PostgresDB
+    BizLogic -- "Read/Write State" --> RedisCache
     
-    EventBus -. "Async Write" .-> PostgreSQL
-    EventBus -. "Broadcast" .-> Redis
+    EventDispatcher -. "Async Logging" .-> PostgresDB
+    EventDispatcher -. "Live Broadcast" .-> RedisCache
 ```
 
-## 2. Database Schema (Subtype Modeling)
+## 2. Relational Entity Schema
 
 ```mermaid
 erDiagram
-    users {
+    sys_users {
         bigint id PK
-        varchar username
-        varchar password
-        varchar role "ROLE_OFFICER, ROLE_STATION_OFFICER, ROLE_SUPERVISOR"
         varchar badge_number
+        varchar full_name
+        varchar encrypted_password
+        varchar user_role "OFFICER, STATION_OFFICER, SUPERVISOR"
     }
 
-    operations {
+    police_operations {
         bigint id PK
-        varchar type "PATROL, BANDOBAST, NAKABANDI"
-        varchar status
+        varchar op_type "PATROL, BANDOBAST, NAKABANDI"
+        varchar current_status
+        timestamp start_datetime
+        timestamp end_datetime
+    }
+
+    patrol_data {
+        bigint operation_id FK
+        varchar route_details
+        varchar vehicle_info
+    }
+
+    bandobast_data {
+        bigint operation_id FK
+        varchar event_description
+        int estimated_attendees
+    }
+
+    nakabandi_data {
+        bigint operation_id FK
+        varchar checkpoint_zone
+        varchar target_vehicle_type
+    }
+
+    shift_assignments {
+        bigint id PK
+        bigint operation_id FK
+        bigint user_id FK
+        varchar shift_status
         timestamp start_time
         timestamp end_time
     }
 
-    patrol_details {
-        bigint operation_id FK
-        varchar route_path
-        varchar vehicle_number
-    }
-
-    bandobast_details {
-        bigint operation_id FK
-        varchar event_name
-        int expected_crowd
-    }
-
-    nakabandi_details {
-        bigint operation_id FK
-        varchar checkpoint_location
-        varchar target_vehicles
-    }
-
-    assignments {
-        bigint id PK
-        bigint operation_id FK
-        bigint user_id FK
-        varchar status
-        timestamp shift_start
-        timestamp shift_end
-    }
-
-    location_logs {
+    gps_logs {
         bigint id PK
         bigint assignment_id FK
-        float latitude
-        float longitude
-        timestamp timestamp
+        float lat
+        float lng
+        timestamp recorded_at
     }
 
-    audit_logs {
+    system_audit_logs {
         bigint id PK
         bigint user_id FK
-        varchar action
-        varchar details
-        timestamp timestamp
+        varchar performed_action
+        varchar record_details
+        timestamp executed_at
     }
 
-    users ||--o{ assignments : "has"
-    operations ||--o{ assignments : "includes"
-    operations ||--|| patrol_details : "is subtype"
-    operations ||--|| bandobast_details : "is subtype"
-    operations ||--|| nakabandi_details : "is subtype"
-    assignments ||--o{ location_logs : "tracks"
-    users ||--o{ audit_logs : "performs"
+    sys_users ||--o{ shift_assignments : "receives"
+    police_operations ||--o{ shift_assignments : "has"
+    police_operations ||--|| patrol_data : "extends as"
+    police_operations ||--|| bandobast_data : "extends as"
+    police_operations ||--|| nakabandi_data : "extends as"
+    shift_assignments ||--o{ gps_logs : "generates"
+    sys_users ||--o{ system_audit_logs : "creates"
 ```
 
-## 3. Real-Time Location Tracking Flow
+## 3. Real-Time Tracking Data Flow
 
 ```mermaid
 sequenceDiagram
-    participant Officer as Mobile App (Officer)
-    participant REST as Tracking Controller
-    participant Service as Tracking Service
-    participant Events as Spring EventBus
-    participant Redis as Redis Cache
-    participant DB as PostgreSQL
-    participant Dashboard as Web Dashboard
+    participant MobileDevice as Officer's Mobile
+    participant RestEndpoint as Location Controller
+    participant TrackingSvc as Location Service
+    participant AsyncEvents as ApplicationEventPublisher
+    participant RedisStore as Redis Cache
+    participant RDBMS as Postgres DB
+    participant ControlRoom as Web Dashboard
 
-    Officer->>REST: POST /api/tracking/location
-    REST->>Service: handleLocationUpdate(lat, lng)
-    Service->>Redis: Update latest location key
-    Service->>Events: publish(LocationReceivedEvent)
-    REST-->>Officer: 200 OK (Acknowledge)
+    MobileDevice->>RestEndpoint: POST /api/tracking/location
+    RestEndpoint->>TrackingSvc: processCoordinate(lat, lng)
+    TrackingSvc->>RedisStore: cacheLatestLocation()
+    TrackingSvc->>AsyncEvents: fire(LocationReceivedEvent)
+    RestEndpoint-->>MobileDevice: 200 OK (Received)
     
-    Note over Events: Asynchronous Processing
+    Note over AsyncEvents: Processed asynchronously to avoid blocking
     
-    Events->>Service: LocationEventListener
-    Service->>DB: Persist to location_logs
-    Service->>Dashboard: Broadcast via WebSocket (/topic/operations/{id})
+    AsyncEvents->>TrackingSvc: onLocationReceived()
+    TrackingSvc->>RDBMS: save(LocationLog)
+    TrackingSvc->>ControlRoom: push via WebSocket (/topic/operations/{id})
 ```
